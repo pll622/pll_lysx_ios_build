@@ -1,0 +1,65 @@
+name: Build PLL-LYSX iOS Probe IPA
+
+on:
+  push:
+    branches:
+      - ios-build
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Prebuilt ANGLE Metal Frameworks (iOS arm64)
+        working-directory: iphone
+        run: |
+          mkdir -p third_party/angle
+          curl -fL "https://github.com/kivy/angle-builder/releases/download/chromium-7151_rev2/angle-iphoneos-arm64.tar.gz" -o /tmp/angle-iphoneos-arm64.tar.gz
+          tar -xzf /tmp/angle-iphoneos-arm64.tar.gz -C third_party/angle
+          ls -la third_party/angle/libEGL.framework third_party/angle/libGLESv2.framework
+
+      - name: Install XcodeGen (Fast Prebuilt)
+        run: |
+          curl -fL "https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip" -o /tmp/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          sudo mkdir -p /usr/local/bin /usr/local/share
+          sudo cp /tmp/xcodegen/xcodegen/bin/xcodegen /usr/local/bin/xcodegen
+          if [ -d /tmp/xcodegen/xcodegen/share/xcodegen ]; then sudo cp -R /tmp/xcodegen/xcodegen/share/xcodegen /usr/local/share/; fi
+          xcodegen --version
+
+      - name: Generate Xcode Project
+        working-directory: iphone
+        run: xcodegen generate
+
+      - name: Build Unsigned ARM64 iOS App
+        working-directory: iphone
+        run: |
+          xcodebuild \
+            -project PllLysxProbe.xcodeproj \
+            -scheme PllLysxProbe \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        working-directory: iphone
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/PllLysxProbe.app Payload/
+          zip -qr PllLysxProbe.ipa Payload
+          ls -lh PllLysxProbe.ipa
+          file Payload/PllLysxProbe.app/PllLysxProbe
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PllLysxProbe-ipa
+          path: iphone/PllLysxProbe.ipa
